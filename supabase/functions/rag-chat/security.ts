@@ -12,11 +12,6 @@ export const MAX_RAG_QUERY_CHARS = 4_000;
 export const MAX_CHAT_MESSAGES = 24;
 export const MAX_MESSAGE_CHARS = 12_000;
 
-type RateLimitBucket = {
-  count: number;
-  resetAt: number;
-};
-
 export function parseModelAllowlist(rawValue: string | null | undefined) {
   const configured = String(rawValue ?? "")
     .split(",")
@@ -81,47 +76,4 @@ export function validateRagChatInput({
     return `Query is too long. Maximum length is ${MAX_RAG_QUERY_CHARS} characters`;
   }
   return null;
-}
-
-export function clientFingerprint(req: Request) {
-  const forwardedFor = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
-  return [
-    forwardedFor ||
-    req.headers.get("cf-connecting-ip") ||
-    req.headers.get("x-real-ip") ||
-    "unknown-ip",
-    req.headers.get("origin") || "unknown-origin",
-  ].join("|");
-}
-
-export function createRateLimiter({ windowMs, max }: { windowMs: number; max: number }) {
-  const buckets = new Map<string, RateLimitBucket>();
-
-  return {
-    check(key: string, now = Date.now()) {
-      const existing = buckets.get(key);
-      if (!existing || existing.resetAt <= now) {
-        const next = { count: 1, resetAt: now + windowMs };
-        buckets.set(key, next);
-        return {
-          allowed: true,
-          remaining: max - 1,
-          resetAt: next.resetAt,
-          retryAfterSeconds: 0,
-        };
-      }
-
-      existing.count += 1;
-      const allowed = existing.count <= max;
-      return {
-        allowed,
-        remaining: Math.max(0, max - existing.count),
-        resetAt: existing.resetAt,
-        retryAfterSeconds: allowed ? 0 : Math.ceil((existing.resetAt - now) / 1000),
-      };
-    },
-    clear() {
-      buckets.clear();
-    },
-  };
 }

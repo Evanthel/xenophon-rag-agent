@@ -1,5 +1,6 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { corsHeaders } from "../_shared/cors.ts";
+import { MAX_QUERY_CHARS, readBoundedJson, RequestError, runtimeRateLimit } from "../_shared/public-request.ts";
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -19,10 +20,14 @@ Deno.serve(async (req) => {
     return json({ error: "Method not allowed" }, 405);
   }
 
+  const limited = await runtimeRateLimit(req, "list-documents");
+  if (limited) return limited;
+
   try {
-    const body = req.method === "POST" ? await req.json().catch(() => ({})) : {};
+    const body = req.method === "POST" ? await readBoundedJson(req) : {};
     const url = new URL(req.url);
     const search = String(body.search ?? url.searchParams.get("search") ?? "").trim();
+    if (search.length > MAX_QUERY_CHARS) return json({ error: "Search is too long" }, 400);
     const limit = Math.min(
       Math.max(Number(body.limit ?? url.searchParams.get("limit") ?? 20), 1),
       100,
@@ -57,6 +62,7 @@ Deno.serve(async (req) => {
       total: count ?? (data?.length ?? 0),
     });
   } catch (error) {
+    if (error instanceof RequestError) return json({ error: error.message }, error.status);
     return json({ error: error instanceof Error ? error.message : String(error) }, 500);
   }
 });

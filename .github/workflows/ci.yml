@@ -11,6 +11,34 @@ permissions:
   contents: read
 
 jobs:
+  rate-limit-database:
+    name: Shared quota database tests
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: local-test-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: local-test-only
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - name: Apply quota migration and exercise boundaries
+        run: |
+          psql -v ON_ERROR_STOP=1 -c 'create role anon; create role authenticated; create role service_role;'
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261128000000_public_request_limits.sql
+          psql -v ON_ERROR_STOP=1 -f tests/public-request-limits.sql
+
   secret-scan:
     name: Secret scan
     runs-on: ubuntu-latest
@@ -62,6 +90,9 @@ jobs:
 
       - name: Build MCP server
         run: npm run build
+
+      - name: Audit MCP dependencies
+        run: npm audit --audit-level=moderate
 
   deno:
     name: Supabase Functions Deno checks

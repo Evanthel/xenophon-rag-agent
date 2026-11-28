@@ -18,7 +18,6 @@ import {
   MAX_RAG_QUERY_CHARS,
   PROTECTED_ENDPOINTS,
   PUBLIC_ENDPOINTS,
-  createRateLimiter,
   normalizeChatMessages,
   parseModelAllowlist,
   readOpenRouterApiKey,
@@ -236,17 +235,6 @@ test("security normalizes chat messages and rejects invalid rag-chat input", () 
     pipelineMode: "rag",
     allowedModels,
   }), /too long/);
-});
-
-test("rate limiter blocks after the configured request count and resets by window", () => {
-  const limiter = createRateLimiter({ windowMs: 1000, max: 2 });
-
-  assert.equal(limiter.check("client", 0).allowed, true);
-  assert.equal(limiter.check("client", 100).allowed, true);
-  const blocked = limiter.check("client", 200);
-  assert.equal(blocked.allowed, false);
-  assert.equal(blocked.retryAfterSeconds, 1);
-  assert.equal(limiter.check("client", 1001).allowed, true);
 });
 
 test("OpenRouter key prefers header over legacy body fallback", () => {

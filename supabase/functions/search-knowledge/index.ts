@@ -1,5 +1,6 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { corsHeaders } from "../_shared/cors.ts";
+import { MAX_QUERY_CHARS, readBoundedJson, RequestError, runtimeRateLimit } from "../_shared/public-request.ts";
 
 const embeddingSession = new Supabase.ai.Session("gte-small");
 
@@ -53,13 +54,17 @@ Deno.serve(async (req) => {
     return json({ error: "Method not allowed" }, 405);
   }
 
+  const limited = await runtimeRateLimit(req, "search-knowledge");
+  if (limited) return limited;
+
   try {
-    const body = await req.json().catch(() => ({}));
+    const body = await readBoundedJson(req);
     const query = String(body.query ?? "").trim();
     const matchCount = Math.min(Math.max(Number(body.match_count ?? 5), 1), 10);
     const matchThreshold = Math.min(Math.max(Number(body.match_threshold ?? 0.55), 0), 1);
 
     if (!query) return json({ error: "Missing query" }, 400);
+    if (query.length > MAX_QUERY_CHARS) return json({ error: "Query is too long" }, 400);
 
     const supabase = createClient(
       Deno.env.get("SUPABASE_URL") ?? "",
@@ -90,6 +95,7 @@ Deno.serve(async (req) => {
       results,
     });
   } catch (error) {
+    if (error instanceof RequestError) return json({ error: error.message }, error.status);
     return json({ error: error instanceof Error ? error.message : String(error) }, 500);
   }
 });
