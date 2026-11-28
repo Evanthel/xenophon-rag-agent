@@ -113,7 +113,10 @@ All configured functions validate a Supabase JWT. The public endpoints are inten
 
 Additional `rag-chat` guards:
 
-- per-worker rate limit
+- shared Postgres per-client quotas and independent endpoint-wide budgets (chat 30/300, search 60/600, document listing 120/1200 per minute)
+- HMAC-hashed address hints with no Origin-based quota identity; endpoint budgets hold even if forwarded headers are spoofed
+- fail-closed HTTP 503 if shared quota storage is unavailable; HTTP 429 with Retry-After on quota exhaustion
+- streamed JSON body limits (256 KiB chat, 16 KiB search/list) and 4,000-character search/query limits
 - maximum latest-query length
 - maximum retained chat messages and message length
 - model allowlist, defaulting to `google/gemini-2.5-flash` and `google/gemini-2.5-pro`
@@ -141,7 +144,11 @@ The GitHub Actions workflow runs secret scanning, repository hygiene checks, MCP
 
 ## Supabase Functions
 
-Deploy functions from the `supabase/functions/` tree. Required runtime secrets:
+Apply `supabase/migrations/20261128000000_public_request_limits.sql` before deploying the three public functions from `supabase/functions/`. The new limiter fails closed until the migration is installed. Do not reactivate a paused project just to deploy; apply the migration and functions together when resuming it.
+
+The public knowledge base is intentionally readable. Do not ingest private documents. Per-client IP limits are defense in depth: the ingress must sanitize forwarded headers for reliable client attribution. The endpoint-wide quota does not depend on caller headers.
+
+Required runtime secrets:
 
 - `SUPABASE_URL`
 - `SUPABASE_SERVICE_ROLE_KEY`

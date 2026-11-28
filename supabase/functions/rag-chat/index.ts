@@ -1,12 +1,11 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { corsHeaders } from "../_shared/cors.ts";
+import { readBoundedJson, RequestError, runtimeRateLimit } from "../_shared/public-request.ts";
 import { buildCitationRetryInstructions, buildRetrievalInstructions, callOpenRouterChat } from "./answering.ts";
 import { buildPlannerMessages, defaultPlanner, extractRetrievalQuery, parsePlannerResult } from "./planner.ts";
 import { retrieveMatchesForQueries } from "./retrieval.ts";
 import {
   clampNumber,
-  clientFingerprint,
-  createRateLimiter,
   normalizeChatMessages,
   parseModelAllowlist,
   readOpenRouterApiKey,
@@ -30,8 +29,6 @@ import type {
   VerificationResult,
   XenophonDatabase,
 } from "./types.ts";
-
-const rateLimiter = createRateLimiter({ windowMs: 60_000, max: 30 });
 
 function json(body: unknown, status = 200, extraHeaders: Record<string, string> = {}) {
   return new Response(JSON.stringify(body), {
@@ -130,17 +127,11 @@ Deno.serve(async (req) => {
     return json({ error: "Method not allowed" }, 405);
   }
 
-  const rate = rateLimiter.check(clientFingerprint(req));
-  if (!rate.allowed) {
-    return json(
-      { error: "Rate limit exceeded", retry_after_seconds: rate.retryAfterSeconds },
-      429,
-      { "Retry-After": String(rate.retryAfterSeconds) },
-    );
-  }
+  const limited = await runtimeRateLimit(req, "rag-chat");
+  if (limited) return limited;
 
   try {
-    const body = await req.json().catch(() => ({})) as Record<string, unknown>;
+    const body = await readBoundedJson(req, 262_144);
     const openrouterApiKey = readOpenRouterApiKey(req, body);
     const model = String(body.model ?? "").trim();
     const messages = normalizeChatMessages(body.messages);
@@ -503,6 +494,7 @@ Deno.serve(async (req) => {
       trace,
     });
   } catch (error) {
+    if (error instanceof RequestError) return json({ error: error.message }, error.status);
     return json({ error: error instanceof Error ? error.message : String(error) }, 500);
   }
 });
